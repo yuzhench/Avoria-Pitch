@@ -28,6 +28,8 @@ function save(){
   return pending;
 }
 function render(){
+  const names=[...new Set([...data.people.map(p=>p.name),...Object.values(state).map(s=>s.owner).filter(Boolean)])];
+  for(const name of names){if(!Array.from($('owner-filter').options).some(o=>o.value===name))$('owner-filter').add(new Option(name,name));}
   const done=data.tasks.filter(t=>current(t).status==='done').length;
   const required=data.tasks.filter(t=>t.required),reqDone=required.filter(t=>current(t).status==='done').length;
   $('progress-number').textContent=`${Math.round(done/data.tasks.length*100)}%`;

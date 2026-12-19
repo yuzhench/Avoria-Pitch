@@ -1,12 +1,13 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {createHandler} from '../backend/worker.mjs';
-export function fixture(){
+export function fixture({inlineFiles=true}={}){
  const files=new Map();let failures=0;
  const response=(body,status=200)=>Response.json(body,{status});
  async function github(url,options={}){
   const path=new URL(url).pathname.replace('/repos/yuzhench/Avoria-Pitch/','');
   if(!options.headers.Authorization?.startsWith('Bearer test-token'))return response({},403);
   if(path==='branches/team-data')return response({name:'team-data'});
+  if(path.startsWith('git/blobs/')){const file=[...files.values()].find(f=>f.sha===path.slice(10));return file?response({content:file.raw.toString('base64'),encoding:'base64'}):response({},404)}
   if(!path.startsWith('contents/'))return response({},404);
   const name=path.slice(9);
   if(options.method==='PUT'){
@@ -17,7 +18,7 @@ export function fixture(){
   }
   const stored=files.get(name);if(!stored)return response({},404);
   if(options.headers.Accept==='application/vnd.github.raw+json')return new Response(stored.raw);
-  return response({sha:stored.sha,content:stored.raw.toString('base64'),encoding:'base64'});
+  return response({sha:stored.sha,content:!inlineFiles&&name.startsWith('shared/files/')?'':stored.raw.toString('base64'),encoding:!inlineFiles&&name.startsWith('shared/files/')?'none':'base64'});
  }
  const env={GITHUB_TOKEN:'test-token',PASSWORD_SHA256:createHash('sha256').update('test-password').digest('hex'),SESSION_SECRET:randomBytes(32).toString('base64'),DATA_KEY:randomBytes(32).toString('base64'),DATA_SALT:randomBytes(16).toString('base64'),ALLOWED_ORIGIN:'http://127.0.0.1:8936'};
  return {handler:createHandler(github),env,files,conflictOnce(){failures++}};

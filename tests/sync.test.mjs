@@ -42,3 +42,10 @@ test('health checks real storage readiness and rejects missing credentials',asyn
  f.env.GITHUB_TOKEN='invalid';assert.equal((await c.call('/health')).status,503);
  delete f.env.GITHUB_TOKEN;const r=await c.call('/health');assert.equal(r.status,503);assert.equal((await r.json()).ready,false);
 });
+
+test('downloads through the blob API when contents omits inline attachment bytes',async()=>{
+ const f=fixture({inlineFiles:false}),c=client(f);await c.login();
+ const input=Uint8Array.from([0,255,128,195,40,10,13,0]);
+ const uploaded=await c.call('/files?task=story-1&name=binary.bin',{method:'POST',body:input});assert.equal(uploaded.status,201);
+ const {file}=await uploaded.json(),download=await c.call('/files/'+file.id);assert.equal(download.status,200);assert.deepEqual(new Uint8Array(await download.arrayBuffer()),input);
+});

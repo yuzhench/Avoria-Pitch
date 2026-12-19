@@ -51,7 +51,7 @@ function limited(request){const ip=request.headers.get('cf-connecting-ip')||'loc
 async function passwordOK(password,env){const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(password)))).map(x=>x.toString(16).padStart(2,'0')).join('');if(!/^[a-f0-9]{64}$/.test(env.PASSWORD_SHA256))fail(503,'Password configuration is invalid.');let diff=0;for(let i=0;i<64;i++)diff|=digest.charCodeAt(i)^env.PASSWORD_SHA256.charCodeAt(i);return diff===0}
 export function createHandler(fetcher=fetch){
   async function github(env,path,options={}){
-    let response;try{response=await fetcher(`https://api.github.com/repos/${REPOSITORY}/${path}`,{...options,headers:{'Authorization':`Bearer ${env.GITHUB_TOKEN}`,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10','User-Agent':'Demo-Day-Team-Workspace',...options.headers}})}catch{fail(502,'GitHub could not be reached. Refresh to check the latest saved state before retrying.');}
+    let response;try{response=await fetcher(`https://api.github.com/repos/${REPOSITORY}/${path}`,{...options,headers:{'Authorization':`Bearer ${env.GITHUB_TOKEN}`,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10','User-Agent':'Avoria-Pitch-Workspace',...options.headers}})}catch{fail(502,'GitHub could not be reached. Refresh to check the latest saved state before retrying.');}
     if(response.status===401||response.status===403)fail(503,'GitHub write access is unavailable or rate-limited. Contact the workspace owner.');return response;
   }
   async function readState(env){
@@ -120,9 +120,19 @@ export function createHandler(fetcher=fetch){
       if(fileMatch&&request.method==='GET'){
         const id=fileMatch[1],state=(await readState(env)).state;
         const file=Object.values(state.tasks).flatMap(t=>t.files||[]).find(f=>f.id===id);if(!file)fail(404,'Attachment not found.');
-        const response=await github(env,`contents/shared/files/${id}.bin?ref=${BRANCH}`,{headers:{'Accept':'application/vnd.github.raw+json'}});
+        const response=await github(env,`contents/shared/files/${id}.bin?ref=${BRANCH}`);
         if(!response.ok)fail(502,'Unable to download the attachment from GitHub.');
-        const plaintext=await open(new Uint8Array(await response.arrayBuffer()),env);
+        let stored=await response.json();
+        // Use base64 JSON so intermediary text handling cannot alter binary bytes.
+        // The contents endpoint omits inline data for larger files; Git blobs retain it.
+        if(stored.encoding!=='base64'||!stored.content){
+          if(!/^[a-f0-9]{40,64}$/.test(stored.sha||''))fail(502,'Attachment metadata is unavailable.');
+          const blob=await github(env,`git/blobs/${stored.sha}`);
+          if(!blob.ok)fail(502,'Unable to read the attachment bytes from GitHub.');
+          stored=await blob.json();
+        }
+        if(stored.encoding!=='base64'||typeof stored.content!=='string')fail(502,'Attachment bytes are unavailable.');
+        const plaintext=await open(bytes(stored.content.replace(/\s/g,'')),env);
         return new Response(plaintext,{headers:{...headers,'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`}});
       }
       fail(404,'Route not found.');
